@@ -8,6 +8,9 @@ import {
   // Assume getAuth and app are initialized elsewhere
 } from 'firebase/auth';
 import { getFirestore, doc, setDoc } from 'firebase/firestore';
+import { errorEmitter } from './error-emitter';
+import { FirestorePermissionError } from './errors';
+
 
 /** Initiate anonymous sign-in (non-blocking). */
 export function initiateAnonymousSignIn(authInstance: Auth): void {
@@ -36,7 +39,13 @@ export function initiateEmailSignUp(authInstance: Auth, email: string, password:
         // Set the initial document for the new user.
         // This is also non-blocking.
         setDoc(alarmStateRef, initialAlarmState, { merge: true }).catch(dbError => {
-          console.error("Failed to create initial alarm state for new user:", dbError);
+            const contextualError = new FirestorePermissionError({
+                path: alarmStateRef.path,
+                operation: 'create',
+                requestResourceData: initialAlarmState
+            });
+            errorEmitter.emit('permission-error', contextualError);
+            console.error("Failed to create initial alarm state for new user:", dbError);
         });
       }
     })
@@ -64,3 +73,5 @@ export function initiateSignOut(authInstance: Auth): void {
         console.error("Sign-out failed", err);
     });
 }
+
+    
