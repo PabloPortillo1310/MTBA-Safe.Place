@@ -146,7 +146,6 @@ void reportPlayerStatus();
 void fetchMusicCommands();
 void tokenStatusCallback(TokenInfo info);
 void connectToWiFi();
-void updateMusicState();
 
 void setup() {
     Serial.begin(115200);
