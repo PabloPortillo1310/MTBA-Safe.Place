@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { Thermometer, Droplets, Volume2, Sun, User, Copy } from 'lucide-react';
 import SensorCard from './sensor-card';
 import LedStatus from './led-status';
@@ -10,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { Label } from '@/components/ui/label';
-import { doc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import MusicPlayerCard from './music-player-card';
 import EventCountCard from './event-count-card';
 
@@ -26,6 +27,11 @@ type SensorData = {
     redLightEvents: number;
     blockTimeRemaining: number;
 };
+
+type AlarmState = {
+    isArmed: boolean;
+    presenceDetected: boolean;
+}
 
 type ThresholdConfiguration = {
     orangeSoundEventCount: number;
@@ -85,6 +91,31 @@ export default function Dashboard() {
     if (!firestore || !userId) return null;
     return doc(firestore, `users/${userId}/thresholdConfigurations/main`);
   }, [firestore, userId]);
+  
+  const alarmStateRef = useMemoFirebase(() => {
+    if (!firestore || !userId) return null;
+    return doc(firestore, `users/${userId}/alarm/state`);
+  }, [firestore, userId]);
+
+  // Effect to ensure the alarm state document exists
+  useEffect(() => {
+      if (alarmStateRef && firestore) {
+          const checkAndCreateDoc = async () => {
+              const docSnap = await getDoc(alarmStateRef);
+              if (!docSnap.exists()) {
+                  console.log("Creating initial alarm state document for user.");
+                  const initialData = { isArmed: false, presenceDetected: false };
+                  // Use a blocking setDoc here as it's a critical setup step
+                  try {
+                    await setDoc(alarmStateRef, initialData);
+                  } catch (e) {
+                    console.error("Failed to create initial alarm state doc:", e);
+                  }
+              }
+          };
+          checkAndCreateDoc();
+      }
+  }, [alarmStateRef, firestore]);
 
   const { data: sensorData, isLoading: isSensorDataLoading } = useDoc<SensorData>(sensorDataRef);
   const { data: thresholdConfig, isLoading: isConfigLoading } = useDoc<ThresholdConfiguration>(thresholdConfigRef);

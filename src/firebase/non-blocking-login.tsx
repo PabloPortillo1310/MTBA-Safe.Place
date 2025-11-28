@@ -42,7 +42,8 @@ export function initiateEmailSignUp(authInstance: Auth, email: string, password:
     })
     .catch(err => {
       // This will catch errors from createUserWithEmailAndPassword
-      console.error("Email/password sign-up failed", err);
+      // Let the global error handler for auth catch this, or display in UI
+      console.error("Email/password sign-up failed:", err.message);
     });
 }
 
@@ -51,7 +52,8 @@ export function initiateEmailSignUp(authInstance: Auth, email: string, password:
 export function initiateEmailSignIn(authInstance: Auth, email: string, password: string): void {
   // CRITICAL: Call signInWithEmailAndPassword directly. Do NOT use 'await signInWithEmailAndPassword(...)'.
   signInWithEmailAndPassword(authInstance, email, password).catch(err => {
-    console.error("Email/password sign-in failed", err);
+    // Let the global error handler for auth catch this, or display in UI
+    console.error("Email/password sign-in failed:", err.message);
   });
   // Code continues immediately. Auth state change is handled by onAuthStateChanged listener.
 }
