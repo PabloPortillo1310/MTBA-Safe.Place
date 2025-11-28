@@ -144,7 +144,6 @@ unsigned long musicStopTime = 0;
 void fetchThresholdsFromFirebase();
 void reportPlayerStatus();
 void fetchMusicCommands();
-void updateMusicState(int ledStatus, unsigned long currentMillis);
 void tokenStatusCallback(TokenInfo info);
 void connectToWiFi();
 
@@ -183,14 +182,15 @@ void setup() {
 
     connectToWiFi();
 
-    Serial.println("Sincronizando hora...");
+    Serial.println("Sincronizando hora con servidor NTP...");
     configTime(0, 0, "pool.ntp.org", "time.nist.gov");
     time_t now = time(nullptr);
-    while (now < 8 * 3600 * 2) {
+    while (now < 8 * 3600 * 2) { // Espera hasta que la hora sea válida (posterior a 1970)
         delay(500);
+        Serial.print(".");
         now = time(nullptr);
     }
-    Serial.println("Hora sincronizada.");
+    Serial.println("\nHora sincronizada.");
 
     Serial.println("Configurando Firebase...");
     config.api_key = API_KEY;
@@ -198,7 +198,7 @@ void setup() {
     auth.user.email = "placeholder@email.com";
     auth.user.password = "placeholder";
     config.token_status_callback = tokenStatusCallback;
-    config.signer.test_mode = true;
+    // Removido para producción, útil para debug: config.signer.test_mode = true;
     Firebase.reconnectWiFi(true);
     Firebase.begin(&config, &auth);
 }
@@ -241,11 +241,16 @@ void connectToWiFi() {
 // Función de callback para el estado del token
 void tokenStatusCallback(TokenInfo info) {
     if (info.status == token_status_ready) {
-        Serial.println("Estado del Token: listo");
+        Serial.println("Token de Firebase listo. ¡Conectado!");
+        Serial.print("UID del Dispositivo: ");
+        Serial.println(Firebase.getTokenInfo().uid);
         // Una vez que el token está listo, podemos obtener la configuración inicial.
         fetchThresholdsFromFirebase();
     } else {
-        Serial.printf("Estado del Token: error, %s\n", info.error.message.c_str());
+        Serial.println("------------------------------------");
+        Serial.println("Error de token de Firebase:");
+        Serial.println(info.error.message.c_str());
+        Serial.println("------------------------------------");
     }
 }
 
@@ -490,12 +495,13 @@ void loop() {
     if (currentMillis - sendDataPrevMillis >= sendDataInterval) {
         sendDataPrevMillis = currentMillis;
 
-        // --- 1. LECTURA DE SENSORES Y REGISTRO DE EVENTOS ---
+        // --- 1. LECTURA DE SENSORES ---
         float temperature = readTemperature();
         float humidity = readHumidity();
         int soundLevel = readSoundLevel();
         int lightLevel = readLightLevel();
         
+        // --- 2. REGISTRO DE EVENTOS ---
         if (soundLevel > 0) {
             if (soundLevel >= soundThresholdLow) {
                 orangeEventTimestamps[orangeEventIndex] = currentMillis;
@@ -508,39 +514,40 @@ void loop() {
         }
         
         if (lightLevel > 0) {
-            if (lightLevel <= lightThresholdLow) {
+            if (lightLevel <= lightThresholdLow) { // Lógica inversa para luz
                 orangeLightEventTimestamps[orangeLightEventIndex] = currentMillis;
                 orangeLightEventIndex = (orangeLightEventIndex + 1) % MAX_LIGHT_EVENTS;
             }
-            if (lightLevel <= lightThresholdMedium) {
+            if (lightLevel <= lightThresholdMedium) { // Lógica inversa para luz
                 redLightEventTimestamps[redLightEventIndex] = currentMillis;
                 redLightEventIndex = (redLightEventIndex + 1) % MAX_LIGHT_EVENTS;
             }
         }
 
+        // --- 3. CONTEO DE EVENTOS PARA LA LÓGICA DE BLOQUEO ---
         int currentOrangeSoundEvents = countRecentEvents(orangeEventTimestamps, timeBetweenEventsMillis, MAX_SOUND_EVENTS);
         int currentRedSoundEvents = countRecentEvents(redEventTimestamps, timeBetweenEventsMillis, MAX_SOUND_EVENTS);
         int currentOrangeLightEvents = countRecentEvents(orangeLightEventTimestamps, timeBetweenLightEventsMillis, MAX_LIGHT_EVENTS);
         int currentRedLightEvents = countRecentEvents(redLightEventTimestamps, timeBetweenLightEventsMillis, MAX_LIGHT_EVENTS);
         
-        // --- 2. LÓGICA DE DECISIÓN Y BLOQUEO ---
-        if (! (redLedBlockedUntil > currentMillis) && currentRedSoundEvents >= redSoundEventCountThreshold) {
+        // --- 4. LÓGICA DE DECISIÓN Y BLOQUEO ---
+        if (!(redLedBlockedUntil > currentMillis) && currentRedSoundEvents >= redSoundEventCountThreshold) {
             redLedBlockedUntil = currentMillis + redBlockDurationMillis;
-            for(int i=0; i<MAX_SOUND_EVENTS; i++) { redEventTimestamps[i] = 0; orangeEventTimestamps[i] = 0; }
-        } else if (! (orangeLedBlockedUntil > currentMillis) && currentOrangeSoundEvents >= orangeSoundEventCountThreshold) {
+            for(int i=0; i<MAX_SOUND_EVENTS; i++) { redEventTimestamps[i] = 0; orangeEventTimestamps[i] = 0;} // Limpia contadores
+        } else if (!(orangeLedBlockedUntil > currentMillis) && currentOrangeSoundEvents >= orangeSoundEventCountThreshold) {
             orangeLedBlockedUntil = currentMillis + orangeBlockDurationMillis;
-            for(int i=0; i<MAX_SOUND_EVENTS; i++) { orangeEventTimestamps[i] = 0; }
+            for(int i=0; i<MAX_SOUND_EVENTS; i++) { orangeEventTimestamps[i] = 0; } // Limpia contadores
         }
         
-        if (! (redLightLedBlockedUntil > currentMillis) && currentRedLightEvents >= redLightEventCountThreshold) {
+        if (!(redLightLedBlockedUntil > currentMillis) && currentRedLightEvents >= redLightEventCountThreshold) {
             redLightLedBlockedUntil = currentMillis + redLightBlockDurationMillis;
-            for(int i=0; i<MAX_LIGHT_EVENTS; i++) { redLightEventTimestamps[i] = 0; orangeLightEventTimestamps[i] = 0; }
-        } else if (! (orangeLightLedBlockedUntil > currentMillis) && currentOrangeLightEvents >= orangeLightEventCountThreshold) {
+            for(int i=0; i<MAX_LIGHT_EVENTS; i++) { redLightEventTimestamps[i] = 0; orangeLightEventTimestamps[i] = 0; } // Limpia contadores
+        } else if (!(orangeLightLedBlockedUntil > currentMillis) && currentOrangeLightEvents >= orangeLightEventCountThreshold) {
             orangeLightLedBlockedUntil = currentMillis + orangeLightBlockDurationMillis;
-            for(int i=0; i<MAX_LIGHT_EVENTS; i++) { orangeLightEventTimestamps[i] = 0; }
+            for(int i=0; i<MAX_LIGHT_EVENTS; i++) { orangeLightEventTimestamps[i] = 0; } // Limpia contadores
         }
 
-        // --- 3. CÁLCULO DEL ESTADO FINAL DEL LED ---
+        // --- 5. CÁLCULO DEL ESTADO FINAL DEL LED ---
         int estadoSonidoBloqueado = (redLedBlockedUntil > currentMillis) ? 3 : ((orangeLedBlockedUntil > currentMillis) ? 2 : 1);
         int estadoLuzBloqueado = (redLightLedBlockedUntil > currentMillis) ? 3 : ((orangeLightLedBlockedUntil > currentMillis) ? 2 : 1);
         int estadoTemp = (temperature >= tempThresholdNaranja) ? 3 : ((temperature >= tempThresholdVerde) ? 2 : 1);
@@ -555,7 +562,7 @@ void loop() {
         unsigned long maxBlockEndTime = max({orangeLedBlockedUntil, redLedBlockedUntil, orangeLightLedBlockedUntil, redLightLedBlockedUntil});
         long blockTimeRemaining = (maxBlockEndTime > currentMillis) ? (maxBlockEndTime - currentMillis) : 0;
 
-        // --- 4. ENVÍO DE DATOS A FIREBASE ---
+        // --- 6. ENVÍO DE DATOS A FIREBASE ---
         if (Firebase.ready() && (strnlen(USER_UID, 30) > 2 && strcmp(USER_UID, "PASTE_YOUR_USER_UID_HERE") != 0)) {
             String documentPath = "users/" + String(USER_UID) + "/sensorData/latest";
             String content = "{\"fields\":{"
@@ -577,7 +584,7 @@ void loop() {
             }
         }
         
-        // --- 5. CONTROL DE HARDWARE ---
+        // --- 7. CONTROL DE HARDWARE ---
         updateMusicState(currentLedStatus, currentMillis);
         
         digitalWrite(LED_VERDE_PIN, currentLedStatus == 1);
