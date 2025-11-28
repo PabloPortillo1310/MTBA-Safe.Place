@@ -7,6 +7,7 @@ import {
   signOut,
   // Assume getAuth and app are initialized elsewhere
 } from 'firebase/auth';
+import { getFirestore, doc, setDoc } from 'firebase/firestore';
 
 /** Initiate anonymous sign-in (non-blocking). */
 export function initiateAnonymousSignIn(authInstance: Auth): void {
@@ -17,14 +18,34 @@ export function initiateAnonymousSignIn(authInstance: Auth): void {
   // Code continues immediately. Auth state change is handled by onAuthStateChanged listener.
 }
 
-/** Initiate email/password sign-up (non-blocking). */
+/** Initiate email/password sign-up (non-blocking) and create initial user data. */
 export function initiateEmailSignUp(authInstance: Auth, email: string, password: string): void {
-  // CRITICAL: Call createUserWithEmailAndPassword directly. Do NOT use 'await createUserWithEmailAndPassword(...)'.
-  createUserWithEmailAndPassword(authInstance, email, password).catch(err => {
-    console.error("Email/password sign-up failed", err);
-  });
-  // Code continues immediately. Auth state change is handled by onAuthStateChanged listener.
+  createUserWithEmailAndPassword(authInstance, email, password)
+    .then(userCredential => {
+      // User created successfully. Now create their initial Firestore document.
+      const user = userCredential.user;
+      if (user) {
+        const db = getFirestore(authInstance.app);
+        const alarmStateRef = doc(db, `users/${user.uid}/alarm/state`);
+        
+        const initialAlarmState = {
+          isArmed: false,
+          presenceDetected: false,
+        };
+
+        // Set the initial document for the new user.
+        // This is also non-blocking.
+        setDoc(alarmStateRef, initialAlarmState, { merge: true }).catch(dbError => {
+          console.error("Failed to create initial alarm state for new user:", dbError);
+        });
+      }
+    })
+    .catch(err => {
+      // This will catch errors from createUserWithEmailAndPassword
+      console.error("Email/password sign-up failed", err);
+    });
 }
+
 
 /** Initiate email/password sign-in (non-blocking). */
 export function initiateEmailSignIn(authInstance: Auth, email: string, password: string): void {
