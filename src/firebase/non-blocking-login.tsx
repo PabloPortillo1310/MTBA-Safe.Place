@@ -25,29 +25,7 @@ export function initiateAnonymousSignIn(authInstance: Auth): void {
 export function initiateEmailSignUp(authInstance: Auth, email: string, password: string): void {
   createUserWithEmailAndPassword(authInstance, email, password)
     .then(userCredential => {
-      // User created successfully. Now create their initial Firestore document.
-      const user = userCredential.user;
-      if (user) {
-        const db = getFirestore(authInstance.app);
-        const alarmStateRef = doc(db, `users/${user.uid}/alarm/state`);
-        
-        const initialAlarmState = {
-          isArmed: false,
-          presenceDetected: false,
-        };
-
-        // Set the initial document for the new user.
-        // This is also non-blocking.
-        setDoc(alarmStateRef, initialAlarmState, { merge: true }).catch(dbError => {
-            const contextualError = new FirestorePermissionError({
-                path: alarmStateRef.path,
-                operation: 'create',
-                requestResourceData: initialAlarmState
-            });
-            errorEmitter.emit('permission-error', contextualError);
-            console.error("Failed to create initial alarm state for new user:", dbError);
-        });
-      }
+      // User created successfully.
     })
     .catch(err => {
       // This will catch errors from createUserWithEmailAndPassword

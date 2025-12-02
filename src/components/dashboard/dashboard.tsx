@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Thermometer, Droplets, Volume2, Sun, User, Copy, ShieldAlert } from 'lucide-react';
+import { Thermometer, Droplets, Volume2, Sun, User, Copy } from 'lucide-react';
 import SensorCard from './sensor-card';
 import LedStatus from './led-status';
 import { useUser, useFirestore, useDoc, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
@@ -11,11 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { Label } from '@/components/ui/label';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import MusicPlayerCard from './music-player-card';
 import EventCountCard from './event-count-card';
-import { Switch } from '../ui/switch';
-import { cn } from '@/lib/utils';
 
 type SensorData = {
     temperature: number;
@@ -29,11 +27,6 @@ type SensorData = {
     redLightEvents: number;
     blockTimeRemaining: number;
 };
-
-type AlarmState = {
-    isArmed: boolean;
-    presenceDetected: boolean;
-}
 
 type ThresholdConfiguration = {
     orangeSoundEventCount: number;
@@ -76,52 +69,6 @@ function UserInfoCard({ uid }: { uid: string }) {
   );
 }
 
-function AlarmControlCard() {
-    const { user } = useUser();
-    const firestore = useFirestore();
-    const alarmStateRef = useMemoFirebase(() => {
-        if (!firestore || !user?.uid) return null;
-        return doc(firestore, `users/${user.uid}/alarm/state`);
-    }, [firestore, user?.uid]);
-
-    const { data: alarmState } = useDoc<AlarmState>(alarmStateRef);
-
-    const toggleAlarm = () => {
-        if (alarmStateRef) {
-            const newArmedState = !alarmState?.isArmed;
-            setDocumentNonBlocking(alarmStateRef, { isArmed: newArmedState }, { merge: true });
-        }
-    };
-
-    return (
-        <Card>
-            <CardHeader>
-                <CardTitle>Control de Alarma</CardTitle>
-                <CardDescription>Activa o desactiva el sistema de alarma.</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col items-center justify-center gap-4">
-                <div className="flex items-center space-x-4">
-                    <ShieldAlert className={cn("h-10 w-10 transition-colors", alarmState?.isArmed ? "text-red-500" : "text-muted-foreground")} />
-                    <Switch
-                        checked={alarmState?.isArmed ?? false}
-                        onCheckedChange={toggleAlarm}
-                        aria-label="Armar o desarmar alarma"
-                    />
-                </div>
-                <p className={cn("font-semibold text-lg", alarmState?.isArmed ? "text-red-500" : "text-muted-foreground")}>
-                    {alarmState?.isArmed ? "ARMADO" : "DESARMADO"}
-                </p>
-                {alarmState?.presenceDetected && (
-                    <div className="mt-4 text-center text-amber-500 font-bold animate-pulse">
-                        ¡PRESENCIA DETECTADA!
-                    </div>
-                )}
-            </CardContent>
-        </Card>
-    )
-}
-
-
 export default function Dashboard() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
@@ -138,38 +85,6 @@ export default function Dashboard() {
     if (!firestore || !userId) return null;
     return doc(firestore, `users/${userId}/thresholdConfigurations/main`);
   }, [firestore, userId]);
-  
-  const alarmStateRef = useMemoFirebase(() => {
-    if (!firestore || !userId) return null;
-    return doc(firestore, `users/${userId}/alarm/state`);
-  }, [firestore, userId]);
-
-  // Effect to ensure the alarm state document exists for any user (new or old)
-  useEffect(() => {
-      if (alarmStateRef) {
-          const checkAndCreateDoc = async () => {
-              const docSnap = await getDoc(alarmStateRef);
-              if (!docSnap.exists()) {
-                  console.log("Alarm state document not found for user. Creating initial document.");
-                  const initialData = { isArmed: false, presenceDetected: false };
-                  try {
-                    // This is a critical setup step, so a blocking write is acceptable here
-                    // to ensure dependent components have the data they need.
-                    await setDoc(alarmStateRef, initialData);
-                    console.log("Initial alarm state document created successfully.");
-                  } catch (e) {
-                    console.error("Failed to create initial alarm state doc:", e);
-                    toast({
-                        title: "Error de inicialización",
-                        description: "No se pudo crear el estado inicial de la alarma.",
-                        variant: "destructive",
-                    });
-                  }
-              }
-          };
-          checkAndCreateDoc();
-      }
-  }, [alarmStateRef, toast]);
 
   const { data: sensorData, isLoading: isSensorDataLoading } = useDoc<SensorData>(sensorDataRef);
   const { data: thresholdConfig, isLoading: isConfigLoading } = useDoc<ThresholdConfiguration>(thresholdConfigRef);
@@ -240,7 +155,6 @@ export default function Dashboard() {
            </div>
         </div>
         <div className="lg:col-span-4 xl:col-span-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-1 gap-6 md:gap-8">
-           <AlarmControlCard />
            <LedStatus level={ledStatus} timeRemaining={blockTimeRemaining} />
            <UserInfoCard uid={userId} />
            <SensorSimulator onSendSampleData={handleSendSampleData} />
