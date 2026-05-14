@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/firebase';
-import Header from './header';
+import Sidebar from './sidebar';
 
 export default function MainLayout({
   children,
@@ -21,16 +21,16 @@ export default function MainLayout({
 
   if (isUserLoading || !user) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        Cargando...
+      <div className="flex items-center justify-center min-h-screen bg-background">
+        <div className="animate-pulse text-primary font-semibold">Cargando...</div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col min-h-screen">
-      <Header />
-      <main className="flex-1">
+    <div className="flex min-h-screen bg-background text-foreground">
+      <Sidebar />
+      <main className="flex-1 overflow-y-auto">
         {children}
       </main>
     </div>

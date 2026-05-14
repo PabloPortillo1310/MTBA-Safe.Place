@@ -4,53 +4,31 @@
 
 @layer base {
   :root {
-    --background: 220 40% 95%;
-    --foreground: 224 71.4% 4.1%;
-    --card: 220 40% 97%;
-    --card-foreground: 224 71.4% 4.1%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 224 71.4% 4.1%;
-    --primary: 206 90% 51%; /* Calm Blue */
-    --primary-foreground: 210 20% 98%;
-    --secondary: 220 13% 91%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 220 9% 85%;
-    --muted-foreground: 225.2 38.4% 15.1%;
-    --accent: 260 70% 88%; /* Soft Lavender */
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 47.4% 11.2%;
-    --radius: 0.5rem;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
-  }
-
-  .dark {
-    --background: 222 82% 11%;
+    --background: 230 25% 14%; /* Dark Slate #1B1B28 */
     --foreground: 210 40% 98%;
-    --card: 222 82% 13%;
+    --card: 230 25% 18%; /* Slightly lighter slate */
     --card-foreground: 210 40% 98%;
-    --popover: 222 82% 11%;
+    --popover: 230 25% 14%;
     --popover-foreground: 210 40% 98%;
-    --primary: 207 90% 61%; /* Calm Blue */
+    --primary: 265 89% 65%; /* Vibrant Purple #8A2BE2 */
     --primary-foreground: 210 40% 98%;
-    --secondary: 217 33% 17%;
+    --secondary: 230 25% 22%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 217 33% 17%;
+    --muted: 230 25% 22%;
     --muted-foreground: 215 20% 65%;
-    --accent: 260 50% 48%; /* Soft Lavender */
+    --accent: 142 71% 45%; /* Neon Green */
     --accent-foreground: 210 40% 98%;
-    --destructive: 0 63% 31%;
+    --destructive: 0 84% 60%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 207 90% 61%;
+    --border: 230 25% 22%;
+    --input: 230 25% 22%;
+    --ring: 265 89% 65%;
+    --radius: 0.75rem;
+    --chart-1: 265 89% 65%; /* Purple */
+    --chart-2: 142 71% 45%; /* Green */
+    --chart-3: 43 100% 50%; /* Yellow */
+    --chart-4: 199 89% 48%; /* Blue */
+    --chart-5: 0 84% 60%;   /* Red */
   }
 }
 

@@ -15,12 +15,11 @@
  */
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiManager.h>
 #include <Firebase_ESP_Client.h>
-#include <ArduinoJson.h>
 #include "DHT.h"
 #include "time.h"
 #include <HardwareSerial.h>
-#include "DFRobotDFPlayerMini.h"
 
 // ===============================================================
 // 1. CONFIGURACIÓN DE USUARIO Y WIFI
@@ -28,21 +27,7 @@
 // ¡¡¡ PEGA TU UID AQUÍ !!!
 #define USER_UID "eOp4B72C0wdVqf6PZDOOQGGYRdP2"
 
-// Estructura para almacenar credenciales WiFi
-struct WiFiNetwork {
-  const char* ssid;
-  const char* password;
-};
-
-// Lista de redes WiFi conocidas. Añade las tuyas aquí.
-WiFiNetwork knownNetworks[] = {
-  {"Telecentro-416b", "ATNMFMY2MM5Q"},
-  {"Pablooo13", "brenda123"},
-  {"Estudiantes", "Escuelas_2025"}
-  // Puedes añadir más redes si lo necesitas
-};
-
-const int numKnownNetworks = sizeof(knownNetworks) / sizeof(knownNetworks[0]);
+// Credenciales manuales removidas. Ahora WiFiManager gestiona las conexiones y almacenamiento interno.
 
 // ===============================================================
 // 2. CONFIGURACIÓN DE FIREBASE
@@ -69,11 +54,6 @@ DHT dht(DHTPIN, DHTTYPE);
 const int LED_VERDE_PIN = 32;
 const int LED_NARANJA_PIN = 33;
 const int LED_ROJO_PIN = 25;
-
-// Configuración DFPlayer Mini
-HardwareSerial mySerial(2);
-DFRobotDFPlayerMini myDFPlayer;
-
 // ===============================================
 // 4. UMBRALES Y LÓGICA DE EVENTOS (se actualizan desde Firebase)
 // ===============================================
@@ -98,22 +78,14 @@ long redLightBlockDurationMillis = 60000;
 // Temperatura
 float tempThresholdVerde = 24;
 float tempThresholdNaranja = 28;
-
-// Música
-const unsigned long musicPlayDuration = 180000; // 3 minutos
-
 // ===============================================
 // 5. VARIABLES DE ESTADO
 // ===============================================
 unsigned long sendDataPrevMillis = 0;
 unsigned long fetchConfigPrevMillis = 0;
-unsigned long playerStatusPrevMillis = 0;
-unsigned long fetchCommandsPrevMillis = 0;
 
-const long sendDataInterval = 1000;
+const long sendDataInterval = 3000; // Aumentado de 1000 a 3000 para evitar bloqueos
 const long fetchConfigInterval = 60000;
-const long playerStatusInterval = 5000; // Intervalo para reportar estado del reproductor
-const long fetchCommandsInterval = 3000; // Intervalo para buscar nuevos comandos
 
 // Variables para eventos de sonido
 const int MAX_SOUND_EVENTS = 10;
@@ -136,14 +108,9 @@ unsigned long orangeLightLedBlockedUntil = 0;
 unsigned long redLightLedBlockedUntil = 0;
 
 int currentLedStatus = 1;
-bool isPlayingMusic = false;
-bool manualPause = false;
-unsigned long musicStopTime = 0;
 
 // Declaraciones anticipadas
 void fetchThresholdsFromFirebase();
-void reportPlayerStatus();
-void fetchMusicCommands();
 void tokenStatusCallback(TokenInfo info);
 void connectToWiFi();
 
@@ -152,12 +119,11 @@ void setup() {
     Serial.println("Inicializando...");
 
     dht.begin();
-    mySerial.begin(9600, SERIAL_8N1, 27, 26);
     delay(2000);
 
     pinMode(LED_VERDE_PIN, OUTPUT);
     pinMode(LED_NARANJA_PIN, OUTPUT);
-    pinMode(LED_ROJO_PIN, LOW);
+    pinMode(LED_ROJO_PIN, OUTPUT);
     digitalWrite(LED_VERDE_PIN, LOW);
     digitalWrite(LED_NARANJA_PIN, LOW);
     digitalWrite(LED_ROJO_PIN, LOW);
@@ -170,62 +136,46 @@ void setup() {
         orangeLightEventTimestamps[i] = 0;
         redLightEventTimestamps[i] = 0;
     }
-    
-    Serial.println("Iniciando DFPlayer...");
-    if (!myDFPlayer.begin(mySerial)) {
-        Serial.println("No se pudo iniciar el DFPlayer. Verifica conexiones y tarjeta SD.");
-    } else {
-       Serial.println("DFPlayer Mini iniciado.");
-       delay(1000); // Dar tiempo al DFPlayer para inicializar
-       myDFPlayer.volume(15);
-    }
 
     connectToWiFi();
 
     Serial.println("Configurando Firebase...");
     configTime(0, 0, "pool.ntp.org", "time.nist.gov");
     config.api_key = API_KEY;
-    auth.user.email = "placeholder@email.com";
-    auth.user.password = "placeholder";
     config.database_url = DATABASE_URL;
     config.token_status_callback = tokenStatusCallback;
+    
     Firebase.reconnectWiFi(true);
-    Firebase.begin(&config, &auth);
+    
+    // Para no usar correos ni contraseñas en el código, iniciamos sesión de forma anónima.
+    // IMPORTANTE: Debes ir a Firebase Console -> Authentication -> Sign-in method 
+    // y HABILITAR el proveedor "Anónimo" (Anonymous).
+    Firebase.signUp(&config, &auth, "", "");
 }
 
 void connectToWiFi() {
-  WiFi.mode(WIFI_STA);
-  while (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Buscando redes WiFi conocidas...");
-    for (int i = 0; i < numKnownNetworks; i++) {
-      Serial.print("Intentando conectar a: ");
-      Serial.println(knownNetworks[i].ssid);
-      
-      WiFi.begin(knownNetworks[i].ssid, knownNetworks[i].password);
-      
-      unsigned long startAttemptTime = millis();
-      // Esperar hasta 15 segundos por cada red
-      while (WiFi.status() != WL_CONNECTED && millis() - startAttemptTime < 15000) {
-        Serial.print(".");
-        delay(500);
-      }
-      
-      // Si se conecta, salir del bucle
-      if (WiFi.status() == WL_CONNECTED) {
-        Serial.println("\n¡Conectado a WiFi!");
-        Serial.print("Red: ");
-        Serial.println(WiFi.SSID());
-        Serial.print("Dirección IP: ");
-        Serial.println(WiFi.localIP());
-        return; // Salir de la función
-      } else {
-        Serial.println("\nFallo al conectar. Probando siguiente red...");
-        WiFi.disconnect();
-      }
+    Serial.println("Iniciando conexión WiFi (usando WiFiManager)...");
+    
+    // Instancia de WiFiManager local. No la hacemos global para ahorrar memoria una vez conectados.
+    WiFiManager wifiManager;
+
+    // Descomenta la siguiente línea para forzar el borrado de credenciales (solo para pruebas)
+    // wifiManager.resetSettings();
+
+    // Intenta conectarse a la red guardada previamente.
+    // Si falla o no hay redes guardadas, crea un Access Point llamado "NeuroSense_Config"
+    // y levanta un portal cautivo para configurarlo (ip: 192.168.4.1 por defecto).
+    if (!wifiManager.autoConnect("NeuroSense_Config")) {
+        Serial.println("Fallo al conectar. Levantando portal cautivo...");
+        // Opcionalmente puedes agregar aquí lógica extra si el usuario sale del portal sin configurar.
     }
-    Serial.println("No se encontró ninguna red conocida. Reintentando en 10 segundos...");
-    delay(10000);
-  }
+
+    // Si llegamos a esta línea, significa que nos conectamos exitosamente a una red.
+    Serial.println("\n¡Conectado a WiFi!");
+    Serial.print("Red: ");
+    Serial.println(WiFi.SSID());
+    Serial.print("Dirección IP: ");
+    Serial.println(WiFi.localIP());
 }
 
 // Función de callback para el estado del token
@@ -233,7 +183,7 @@ void tokenStatusCallback(TokenInfo info) {
     if (info.status == token_status_ready) {
         Serial.println("Token de Firebase listo. ¡Conectado!");
         Serial.print("UID del Dispositivo: ");
-        Serial.println(Firebase.getTokenInfo().uid);
+        Serial.println(USER_UID);
         // Una vez que el token está listo, podemos obtener la configuración inicial.
         fetchThresholdsFromFirebase();
     } else {
@@ -256,24 +206,34 @@ float readHumidity() {
 }
 
 int readSoundLevel() {
-    const int sampleWindow = 50;
-    unsigned int peakToPeak = 0;
-    unsigned int signalMax = 0;
-    unsigned int signalMin = 4095;
-    unsigned long startMillis = millis();
-    while (millis() - startMillis < sampleWindow) {
-        unsigned int sample = analogRead(SOUND_SENSOR_PIN);
-        if (sample < 4095) {
-            if (sample > signalMax) signalMax = sample;
-            else if (sample < signalMin) signalMin = sample;
+    const int numWindows = 3;
+    const int sampleWindow = 30;
+    long totalPeakToPeak = 0;
+    
+    for (int w = 0; w < numWindows; w++) {
+        unsigned int signalMax = 0;
+        unsigned int signalMin = 4095;
+        unsigned long startMillis = millis();
+        while (millis() - startMillis < sampleWindow) {
+            unsigned int sample = analogRead(SOUND_SENSOR_PIN);
+            if (sample < 4095) {
+                if (sample > signalMax) signalMax = sample;
+                if (sample < signalMin) signalMin = sample;
+            }
         }
+        totalPeakToPeak += (signalMax - signalMin);
     }
-    peakToPeak = signalMax - signalMin;
-    return peakToPeak;
+    return totalPeakToPeak / numWindows;
 }
 
 int readLightLevel() {
-    return analogRead(LIGHT_SENSOR_PIN);
+    long total = 0;
+    const int samples = 20;
+    for(int i = 0; i < samples; i++) {
+        total += analogRead(LIGHT_SENSOR_PIN);
+        delay(2);
+    }
+    return total / samples;
 }
 
 
@@ -292,61 +252,6 @@ String getJsonString(String& payload, const char* fieldName) {
     if (endIndex > payload.length()) return "{}";
     return payload.substring(startIndex, endIndex);
 }
-
-void fetchMusicCommands() {
-    if (!Firebase.ready()) return;
-
-    String docPath = "users/" + String(USER_UID) + "/musicControl/state";
-    if (Firebase.Firestore.getDocument(&fbdo, FIREBASE_PROJECT_ID, "", docPath.c_str(), "command,volume")) {
-        if (fbdo.httpCode() == 200) {
-            String payload = fbdo.payload();
-            FirebaseJson json;
-            json.setJsonData(getJsonString(payload, "fields"));
-            FirebaseJsonData result;
-
-            if (json.get(result, "volume/integerValue") && isPlayingMusic) {
-                int newVolume = result.intValue;
-                if(newVolume >= 0 && newVolume <= 30) {
-                    myDFPlayer.volume(newVolume);
-                }
-            }
-
-            if (json.get(result, "command/stringValue")) {
-                String command = result.stringValue;
-                if (command != "") {
-                    bool commandExecuted = false;
-                    
-                    if (command == "play") {
-                        manualPause = false;
-                        isPlayingMusic = true;
-                        myDFPlayer.start();
-                        musicStopTime = millis() + musicPlayDuration;
-                        commandExecuted = true;
-                    } else if (command == "pause") {
-                        manualPause = true;
-                        isPlayingMusic = false;
-                        myDFPlayer.pause();
-                        musicStopTime = 0; // Detiene el temporizador al pausar manualmente
-                        commandExecuted = true;
-                    } else if (command == "next" && isPlayingMusic) {
-                        myDFPlayer.next();
-                        commandExecuted = true;
-                    } else if (command == "prev" && isPlayingMusic) {
-                        myDFPlayer.previous();
-                        commandExecuted = true;
-                    }
-                    
-                    if (commandExecuted) {
-                        reportPlayerStatus();
-                        String clearContent = "{\"fields\":{\"command\":{\"stringValue\":\"\"}}}";
-                        Firebase.Firestore.patchDocument(&fbdo, FIREBASE_PROJECT_ID, "", docPath.c_str(), clearContent.c_str(), "command");
-                    }
-                }
-            }
-        }
-    }
-}
-
 
 void fetchThresholdsFromFirebase() {
     if (strnlen(USER_UID, 30) < 2 || strcmp(USER_UID, "PASTE_YOUR_USER_UID_HERE") == 0) {
@@ -423,64 +328,10 @@ int countRecentEvents(long timestamps[], long windowMillis, int maxEvents) {
     return count;
 }
 
-void reportPlayerStatus() {
-    if (!Firebase.ready()) return;
-
-    String status = isPlayingMusic ? "playing" : "paused";
-    
-    int currentTrack = myDFPlayer.readCurrentFileNumber();
-    if (currentTrack < 0) currentTrack = 1;
-    int trackCount = myDFPlayer.readFileCounts();
-    if (trackCount < 0) trackCount = 0;
-
-    String documentPath = "users/" + String(USER_UID) + "/musicControl/state";
-    String content = "{\"fields\":{\"status\":{\"stringValue\":\"" + status + "\"},\"currentTrack\":{\"integerValue\":" + String(currentTrack) + "},\"trackCount\":{\"integerValue\":" + String(trackCount) + "}}}";
-    
-    Firebase.Firestore.patchDocument(&fbdo, FIREBASE_PROJECT_ID, "", documentPath.c_str(), content.c_str(), "status,currentTrack,trackCount");
-}
-
-void updateMusicState() {
-    unsigned long currentMillis = millis();
-
-    if (currentLedStatus >= 2) { // 2 para Naranja, 3 para Rojo
-        manualPause = false; // Un evento de estrés anula la pausa manual
-        if (!isPlayingMusic) {
-            isPlayingMusic = true;
-            myDFPlayer.start();
-            musicStopTime = currentMillis + musicPlayDuration;
-            reportPlayerStatus();
-        }
-    } else if (manualPause) {
-        if (isPlayingMusic) {
-            isPlayingMusic = false;
-            myDFPlayer.pause();
-            reportPlayerStatus();
-        }
-    } else if (isPlayingMusic && musicStopTime > 0 && currentMillis >= musicStopTime) {
-        // El tiempo de reproducción automática ha terminado
-        isPlayingMusic = false;
-        myDFPlayer.pause();
-        musicStopTime = 0; // Resetea para poder reactivar
-        reportPlayerStatus();
-    }
-}
-
 void loop() {
     unsigned long currentMillis = millis();
 
-    // --- MANEJO DE COMANDOS Y ESTADOS ASÍNCRONOS ---
-    if (myDFPlayer.available()) {
-        uint8_t type = myDFPlayer.readType();
-        if (type == DFPlayerPlayFinished) {
-            reportPlayerStatus();
-        }
-    }
-    
     if (Firebase.ready()) {
-        if (currentMillis - fetchCommandsPrevMillis >= fetchCommandsInterval) {
-            fetchCommandsPrevMillis = currentMillis;
-            fetchMusicCommands();
-        }
         if (currentMillis - fetchConfigPrevMillis >= fetchConfigInterval) {
             fetchConfigPrevMillis = currentMillis;
             fetchThresholdsFromFirebase();
@@ -581,10 +432,8 @@ void loop() {
         }
         
         // --- 7. CONTROL DE HARDWARE ---
-        digitalWrite(LED_VERDE_PIN, currentLedStatus == 1);
-        digitalWrite(LED_NARANJA_PIN, currentLedStatus == 2);
-        digitalWrite(LED_ROJO_PIN, currentLedStatus == 3);
-        
-        updateMusicState();
+        digitalWrite(LED_VERDE_PIN, currentLedStatus == 1 ? HIGH : LOW);
+        digitalWrite(LED_NARANJA_PIN, currentLedStatus == 2 ? HIGH : LOW);
+        digitalWrite(LED_ROJO_PIN, currentLedStatus == 3 ? HIGH : LOW);
     }
 }
