@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Shield, LayoutDashboard, Settings, LogOut, Activity, BarChart2 } from 'lucide-react';
+import { Shield, LayoutDashboard, Settings, LogOut, Link2, Cpu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/firebase';
 import { signOut } from 'firebase/auth';
@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 const navItems = [
   { href: '/panel', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/configuracion', label: 'Configuración', icon: Settings },
+  { href: '/vinculacion', label: 'Sincronizar', icon: Link2 },
+  { href: '/simulador', label: 'Simulador', icon: Cpu },
 ];
 
 export default function Sidebar() {

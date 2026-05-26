@@ -1,16 +1,10 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { Thermometer, Volume2, Sun, User, Copy, Activity } from 'lucide-react';
+import { Thermometer, Volume2, Sun, Activity, Droplets } from 'lucide-react';
 import SensorCard from './sensor-card';
 import LedStatus from './led-status';
-import { useUser, useFirestore, useDoc, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
-import SensorSimulator from './sensor-simulator';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { useToast } from '@/hooks/use-toast';
-import { Label } from '@/components/ui/label';
+import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import TrendChart from './charts/trend-chart';
 import DistributionChart from './charts/distribution-chart';
@@ -28,40 +22,9 @@ type SensorData = {
     blockTimeRemaining: number;
 };
 
-function UserInfoCard({ uid }: { uid: string }) {
-  const { toast } = useToast();
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(uid);
-    toast({
-      title: "¡UID de Dispositivo Copiado!",
-      description: "Ahora puedes pegarlo en el código de tu dispositivo.",
-    });
-  };
-
-  return (
-    <Card className="h-full bg-card border-border/50">
-      <CardHeader>
-        <CardTitle className="text-lg">Sincronización de Dispositivo</CardTitle>
-        <CardDescription>
-          Tu ID de Usuario único para sincronizar con tu dispositivo.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col justify-center gap-4">
-        <div className="flex gap-2">
-            <Input id="user-uid" readOnly value={uid} className="flex-1 bg-background" />
-            <Button variant="outline" size="icon" onClick={copyToClipboard}>
-                <Copy className="h-4 w-4" />
-            </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 export default function Dashboard() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
-  const { toast } = useToast();
   
   const userId = user?.uid;
 
@@ -144,20 +107,11 @@ export default function Dashboard() {
   }, [sensorData]);
 
   const temperature = sensorData?.temperature ?? 0;
+  const humidity = sensorData?.humidity ?? 0;
   const soundLevel = sensorData?.soundLevel ?? 0;
   const lightLevel = sensorData?.lightLevel ?? 0;
   const ledStatus = sensorData?.ledStatus ?? 1;
   const blockTimeRemaining = sensorData?.blockTimeRemaining ?? 0;
-
-  const handleSendSampleData = (data: { temperature: number; humidity: number; soundLevel: number; lightLevel: number }) => {
-    if (sensorDataRef) {
-      setDocumentNonBlocking(sensorDataRef, { ...data, ledStatus: 1 }, { merge: true });
-       toast({
-        title: "Datos de Muestra Enviados a Firebase",
-        description: `Temp: ${data.temperature}°C, Sonido: ${data.soundLevel}, Luz: ${data.lightLevel}`,
-      });
-    }
-  };
 
   const isLoading = isUserLoading || !userId || isSensorDataLoading;
 
@@ -202,23 +156,30 @@ export default function Dashboard() {
       <div className="grid gap-6 grid-cols-1 lg:grid-cols-4">
         {/* Main Content Area */}
         <div className="lg:col-span-3 flex flex-col gap-6">
-          
           {/* Top KPI Cards */}
-          <div className="grid gap-6 grid-cols-1 md:grid-cols-3">
+          <div className="grid gap-6 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
             <SensorCard
               icon={<Thermometer className="h-5 w-5 text-chart-4" />}
-              title="Temperatura Actual"
+              title="Temperatura"
               value={temperature}
               unit="°C"
               valueClassName="text-chart-4"
               trend={{ value: "Estable", positive: temperature < 28 }}
             />
             <SensorCard
-              icon={<Activity className="h-5 w-5 text-accent" />}
-              title="Eventos del Día"
-              value={`${totalEvents}`}
-              unit="alertas recientes"
-              valueClassName="text-accent"
+              icon={<Droplets className="h-5 w-5 text-sky-400" />}
+              title="Humedad Relativa"
+              value={humidity}
+              unit="% HR"
+              valueClassName="text-sky-400"
+              trend={{ value: "Confortable", positive: humidity >= 30 && humidity <= 60 }}
+            />
+            <SensorCard
+              icon={<Sun className="h-5 w-5 text-amber-400" />}
+              title="Nivel de Luz"
+              value={lightLevel}
+              unit="bruto"
+              valueClassName="text-amber-400"
             />
             <SensorCard
               icon={<Volume2 className="h-5 w-5 text-primary" />}
@@ -226,6 +187,13 @@ export default function Dashboard() {
               value={soundLevel}
               unit="bruto"
               valueClassName="text-primary"
+            />
+            <SensorCard
+              icon={<Activity className="h-5 w-5 text-accent" />}
+              title="Eventos del Día"
+              value={`${totalEvents}`}
+              unit="alertas"
+              valueClassName="text-accent"
             />
           </div>
 
@@ -240,8 +208,6 @@ export default function Dashboard() {
         {/* Right Sidebar Area */}
         <div className="lg:col-span-1 flex flex-col gap-6">
            <LedStatus level={ledStatus} timeRemaining={blockTimeRemaining} />
-           <UserInfoCard uid={userId} />
-           <SensorSimulator onSendSampleData={handleSendSampleData} />
         </div>
       </div>
     </div>
