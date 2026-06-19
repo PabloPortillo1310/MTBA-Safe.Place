@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 230 25% 14%; /* Dark Slate #1B1B28 */
+    --foreground: 210 40% 98%;
+    --card: 230 25% 18%; /* Slightly lighter slate */
+    --card-foreground: 210 40% 98%;
+    --popover: 230 25% 14%;
+    --popover-foreground: 210 40% 98%;
+    --primary: 265 89% 65%; /* Vibrant Purple #8A2BE2 */
+    --primary-foreground: 210 40% 98%;
+    --secondary: 230 25% 22%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 230 25% 22%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 142 71% 45%; /* Neon Green */
+    --accent-foreground: 210 40% 98%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 230 25% 22%;
+    --input: 230 25% 22%;
+    --ring: 265 89% 65%;
+    --radius: 0.75rem;
+    --chart-1: 265 89% 65%; /* Purple */
+    --chart-2: 142 71% 45%; /* Green */
+    --chart-3: 43 100% 50%; /* Yellow */
+    --chart-4: 199 89% 48%; /* Blue */
+    --chart-5: 0 84% 60%;   /* Red */
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
