@@ -6,8 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Shield, Menu, X, LayoutDashboard, Settings, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { useAuth } from '@/firebase';
-import { signOut } from 'firebase/auth';
+import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
 
 const navItems = [
@@ -21,10 +20,8 @@ export default function Header() {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
 
   const handleSignOut = async () => {
-    if (auth) {
-      await signOut(auth);
-      router.push('/login');
-    }
+    await auth.logout();
+    router.push('/login');
   };
 
   const closeSheet = () => setIsSheetOpen(false);

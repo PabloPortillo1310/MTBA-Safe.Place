@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useUser, useFirestore, useDoc, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
+import { useUser } from '@/context/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -12,29 +12,10 @@ import {
   Loader2, Save, ShoppingBag, BookOpen, Briefcase, Baby, 
   Sparkles, Volume2, Sun, Thermometer, ShieldAlert, Timer, RotateCcw
 } from "lucide-react";
-import { doc } from 'firebase/firestore';
 import { cn } from '@/lib/utils';
+import { DEFAULT_THRESHOLDS, type ThresholdConfiguration } from '@/lib/types';
 
-const INITIAL_THRESHOLD_CONFIG = {
-    soundThresholdLow: 300,
-    soundThresholdMedium: 380,
-    lightThresholdLow: 3000,
-    lightThresholdMedium: 1000,
-    temperatureThresholdVerde: 24,
-    temperatureThresholdNaranja: 28,
-    orangeSoundEventCount: 3,
-    redSoundEventCount: 3,
-    timeBetweenEvents: 10000,
-    orangeBlockDuration: 60000,
-    redBlockDuration: 60000,
-    orangeLightEventCount: 3,
-    redLightEventCount: 3,
-    timeBetweenLightEvents: 10000,
-    orangeLightBlockDuration: 60000,
-    redLightBlockDuration: 60000,
-};
-
-type ThresholdConfiguration = typeof INITIAL_THRESHOLD_CONFIG;
+const INITIAL_THRESHOLD_CONFIG = DEFAULT_THRESHOLDS;
 
 // Define environmental location presets
 const LOCATION_PRESETS = [
@@ -142,27 +123,26 @@ const LOCATION_PRESETS = [
 
 export default function ThresholdForm() {
   const { user } = useUser();
-  const firestore = useFirestore();
   const { toast } = useToast();
   const [isSaving, setIsSaving] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [activePreset, setActivePreset] = useState<string | null>(null);
-
-  const configRef = useMemoFirebase(() => {
-    if (!firestore || !user?.uid) return null;
-    return doc(firestore, `users/${user.uid}/thresholdConfigurations/main`);
-  }, [firestore, user?.uid]);
-
-  const { data: activeThresholdConfig, isLoading: isConfigLoading } = useDoc<ThresholdConfiguration>(configRef);
-
   const [config, setConfig] = useState<ThresholdConfiguration>(INITIAL_THRESHOLD_CONFIG);
 
   useEffect(() => {
-    if (!isConfigLoading) {
+    if (!user?.uid) return;
+    let cancelled = false;
+    const load = async () => {
+      const res = await fetch('/api/thresholds', { credentials: 'include' });
+      if (!res.ok) {
+        if (!cancelled) setIsInitialLoading(false);
+        return;
+      }
+      const body = await res.json();
+      const activeThresholdConfig = body.data as ThresholdConfiguration | null;
+      if (cancelled) return;
       if (activeThresholdConfig) {
         setConfig(activeThresholdConfig);
-        
-        // Detect if active config matches any preset
         const matchedPreset = LOCATION_PRESETS.find(preset => {
           return Object.keys(preset.config).every(key => {
             const k = key as keyof ThresholdConfiguration;
@@ -176,8 +156,12 @@ export default function ThresholdForm() {
         setConfig(INITIAL_THRESHOLD_CONFIG);
       }
       setIsInitialLoading(false);
-    }
-  }, [activeThresholdConfig, isConfigLoading]);
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
   
   const handleInputChange = (field: keyof ThresholdConfiguration, value: string | number) => {
     setConfig(prev => ({ ...prev, [field]: Number(value) }));
@@ -208,7 +192,7 @@ export default function ThresholdForm() {
   };
 
   const handleSaveConfiguration = async () => {
-    if (!configRef) {
+    if (!user?.uid) {
         toast({
             title: "Error",
             description: "No se puede guardar la configuración. Referencia de usuario no encontrada.",
@@ -218,15 +202,24 @@ export default function ThresholdForm() {
     }
     setIsSaving(true);
     try {
-        setDocumentNonBlocking(configRef, config, { merge: true });
+        const res = await fetch('/api/thresholds', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(config),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || 'No se pudo guardar la configuración.');
+        }
         toast({
             title: "Configuración Guardada",
-            description: "Tus nuevos umbrales se han guardado en Firebase con éxito.",
+            description: "Tus nuevos umbrales se han guardado con éxito. El ESP32 los tomará en el próximo ciclo (hasta 60 s).",
         });
     } catch (e: any) {
         toast({
             title: "Error al Guardar",
-            description: e.message || "No se pudo guardar la configuración en Firebase.",
+            description: e.message || "No se pudo guardar la configuración.",
             variant: "destructive",
         });
     } finally {

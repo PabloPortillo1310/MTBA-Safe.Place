@@ -1,110 +1,48 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Thermometer, Volume2, Sun, Activity, Droplets } from 'lucide-react';
 import SensorCard from './sensor-card';
 import LedStatus from './led-status';
-import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { useUser } from '@/context/auth-context';
 import TrendChart from './charts/trend-chart';
 import DistributionChart from './charts/distribution-chart';
-
-type SensorData = {
-    temperature: number;
-    humidity: number;
-    soundLevel: number;
-    lightLevel: number;
-    ledStatus: 1 | 2 | 3;
-    orangeSoundEvents: number;
-    redSoundEvents: number;
-    orangeLightEvents: number;
-    redLightEvents: number;
-    blockTimeRemaining: number;
-};
+import type { DailyHistory, SensorData } from '@/lib/types';
 
 export default function Dashboard() {
   const { user, isUserLoading } = useUser();
-  const firestore = useFirestore();
-  
-  const userId = user?.uid;
+  const [sensorData, setSensorData] = useState<SensorData | null>(null);
+  const [historicalData, setHistoricalData] = useState<DailyHistory[]>([]);
+  const [isSensorDataLoading, setIsSensorDataLoading] = useState(true);
 
-  const sensorDataRef = useMemoFirebase(() => {
-    if (!firestore || !userId) return null;
-    return doc(firestore, `users/${userId}/sensorData/latest`);
-  }, [firestore, userId]);
-
-  const { data: sensorData, isLoading: isSensorDataLoading } = useDoc<SensorData>(sensorDataRef);
-
-  const [historicalData, setHistoricalData] = useState<any[]>([]);
-
-  // Load history from localStorage and ensure 7 days exist
   useEffect(() => {
-    const stored = localStorage.getItem('sensorHistory');
-    let history = stored ? JSON.parse(stored) : [];
-    
-    const today = new Date();
-    const last7Days = Array.from({length: 7}, (_, i) => {
-        const d = new Date(today);
-        d.setDate(today.getDate() - (6 - i));
-        // Format as Short day name
-        return d.toLocaleDateString('es-ES', { weekday: 'short' });
-    });
+    if (!user) return;
+    let cancelled = false;
 
-    history = last7Days.map(dateStr => {
-        const existing = history.find((h: any) => h.date === dateStr);
-        return existing || { 
-            date: dateStr, soundScore: 0, lightScore: 0, count: 0,
-            totalOrangeSound: 0, totalRedSound: 0, totalOrangeLight: 0, totalRedLight: 0 
-        };
-    });
+    const load = async () => {
+      try {
+        const [latestRes, historyRes] = await Promise.all([
+          fetch('/api/sensor/latest', { credentials: 'include' }),
+          fetch('/api/sensor/history', { credentials: 'include' }),
+        ]);
+        if (!latestRes.ok || !historyRes.ok) return;
+        const latestBody = await latestRes.json();
+        const historyBody = await historyRes.json();
+        if (cancelled) return;
+        setSensorData(latestBody.data ?? null);
+        setHistoricalData(historyBody.data ?? []);
+      } finally {
+        if (!cancelled) setIsSensorDataLoading(false);
+      }
+    };
 
-    setHistoricalData(history);
-  }, []);
-
-  const prevEventsRef = useRef({ orangeSound: 0, redSound: 0, orangeLight: 0, redLight: 0 });
-
-  // Accumulate incoming real-time data into today's history
-  useEffect(() => {
-    if (sensorData) {
-        const todayStr = new Date().toLocaleDateString('es-ES', { weekday: 'short' });
-
-        // Detect new events by comparing with previous counts from the rolling window
-        const incOrangeSound = sensorData.orangeSoundEvents > prevEventsRef.current.orangeSound ? sensorData.orangeSoundEvents - prevEventsRef.current.orangeSound : 0;
-        const incRedSound = sensorData.redSoundEvents > prevEventsRef.current.redSound ? sensorData.redSoundEvents - prevEventsRef.current.redSound : 0;
-        const incOrangeLight = sensorData.orangeLightEvents > prevEventsRef.current.orangeLight ? sensorData.orangeLightEvents - prevEventsRef.current.orangeLight : 0;
-        const incRedLight = sensorData.redLightEvents > prevEventsRef.current.redLight ? sensorData.redLightEvents - prevEventsRef.current.redLight : 0;
-
-        prevEventsRef.current = {
-            orangeSound: sensorData.orangeSoundEvents,
-            redSound: sensorData.redSoundEvents,
-            orangeLight: sensorData.orangeLightEvents,
-            redLight: sensorData.redLightEvents,
-        };
-
-        setHistoricalData(prev => {
-            const newHistory = [...prev];
-            const todayIndex = newHistory.findIndex(h => h.date === todayStr);
-            if (todayIndex !== -1) {
-                const current = newHistory[todayIndex];
-                // Smooth moving average
-                const newSoundScore = Math.round(((current.soundScore * current.count) + sensorData.soundLevel) / (current.count + 1));
-                const newLightScore = Math.round(((current.lightScore * current.count) + sensorData.lightLevel) / (current.count + 1));
-                newHistory[todayIndex] = {
-                  ...current,
-                  soundScore: newSoundScore,
-                  lightScore: newLightScore,
-                  totalOrangeSound: (current.totalOrangeSound || 0) + incOrangeSound,
-                  totalRedSound: (current.totalRedSound || 0) + incRedSound,
-                  totalOrangeLight: (current.totalOrangeLight || 0) + incOrangeLight,
-                  totalRedLight: (current.totalRedLight || 0) + incRedLight,
-                  count: current.count + 1
-                };
-            }
-            localStorage.setItem('sensorHistory', JSON.stringify(newHistory));
-            return newHistory;
-        });
-    }
-  }, [sensorData]);
+    void load();
+    const interval = window.setInterval(() => void load(), 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [user]);
 
   const temperature = sensorData?.temperature ?? 0;
   const humidity = sensorData?.humidity ?? 0;
@@ -113,26 +51,18 @@ export default function Dashboard() {
   const ledStatus = sensorData?.ledStatus ?? 1;
   const blockTimeRemaining = sensorData?.blockTimeRemaining ?? 0;
 
-  const isLoading = isUserLoading || !userId || isSensorDataLoading;
+  const isLoading = isUserLoading || !user || isSensorDataLoading;
 
   if (isLoading) {
     return <div className="flex items-center justify-center min-h-[50vh]">Cargando Datos...</div>
   }
 
-  // Derived Data for UI
   const todayStr = new Date().toLocaleDateString('es-ES', { weekday: 'short' });
   const todayHistory = historicalData.find(h => h.date === todayStr) || { totalOrangeSound: 0, totalRedSound: 0, totalOrangeLight: 0, totalRedLight: 0 };
 
-  const totalEvents = (todayHistory.totalOrangeSound || 0) + (todayHistory.totalRedSound || 0) + 
+  const totalEvents = (todayHistory.totalOrangeSound || 0) + (todayHistory.totalRedSound || 0) +
                       (todayHistory.totalOrangeLight || 0) + (todayHistory.totalRedLight || 0);
 
-  const distributionData = [
-    { name: 'Calmado', value: ledStatus === 1 ? 1 : 0, color: 'hsl(var(--accent))' }, // Green
-    { name: 'Semicalmado', value: ledStatus === 2 ? 1 : 0, color: 'hsl(var(--chart-3))' }, // Yellow
-    { name: 'Estresante', value: ledStatus === 3 ? 1 : 0, color: 'hsl(var(--destructive))' }, // Red
-  ];
-
-  // For pie chart, accumulate today's state
   const pieData = [
     { name: 'Alertas Naranja (Sonido)', value: todayHistory.totalOrangeSound || 0, color: 'hsl(var(--chart-3))' },
     { name: 'Alertas Rojas (Sonido)', value: todayHistory.totalRedSound || 0, color: 'hsl(var(--destructive))' },

@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useUser } from '@/firebase';
+import { useUser } from '@/context/auth-context';
 
 export default function Home() {
   const { user, isUserLoading } = useUser();

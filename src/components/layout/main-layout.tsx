@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useUser } from '@/firebase';
+import { useUser } from '@/context/auth-context';
 import Sidebar from './sidebar';
 
 export default function MainLayout({

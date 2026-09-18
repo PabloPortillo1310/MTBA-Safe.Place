@@ -1,14 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import MainLayout from "@/components/layout/main-layout";
-import { useUser, useFirestore, useMemoFirebase, setDocumentNonBlocking } from '@/firebase';
+import { useUser } from '@/context/auth-context';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { doc } from 'firebase/firestore';
 import { Cpu, Zap, Sun, Thermometer, Droplets, Volume2, ShieldAlert, Sparkles, RefreshCw } from "lucide-react";
 import { cn } from '@/lib/utils';
 
@@ -54,15 +53,9 @@ const PRESETS = [
 
 export default function SimuladorPage() {
   const { user, isUserLoading } = useUser();
-  const firestore = useFirestore();
   const { toast } = useToast();
 
   const userId = user?.uid;
-
-  const sensorDataRef = useMemoFirebase(() => {
-    if (!firestore || !userId) return null;
-    return doc(firestore, `users/${userId}/sensorData/latest`);
-  }, [firestore, userId]);
 
   // Simulation states
   const [temperature, setTemperature] = useState(22.0);
@@ -91,7 +84,7 @@ export default function SimuladorPage() {
 
     toast({
       title: "Valores Generados",
-      description: "Se han configurado valores aleatorios en los paneles táctiles. Haz clic en 'Enviar a Firebase' para publicarlos.",
+      description: "Se han configurado valores aleatorios en los paneles táctiles. Haz clic en 'Enviar telemetría' para publicarlos.",
     });
   };
 
@@ -109,9 +102,8 @@ export default function SimuladorPage() {
     });
   };
 
-  // Submit data to firebase
   const handleSendData = async () => {
-    if (!sensorDataRef) {
+    if (!userId) {
       toast({
         title: "Error",
         description: "No se encontró una sesión de usuario válida.",
@@ -131,7 +123,16 @@ export default function SimuladorPage() {
         blockTimeRemaining: ledStatus === 3 ? 60 : 0,
       };
 
-      setDocumentNonBlocking(sensorDataRef, dataPayload, { merge: true });
+      const res = await fetch('/api/sensor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(dataPayload),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'No se pudo enviar la telemetría.');
+      }
       
       toast({
         title: "¡Simulación Enviada!",
@@ -140,7 +141,7 @@ export default function SimuladorPage() {
     } catch (error: any) {
       toast({
         title: "Error de Envío",
-        description: error.message || "No se pudo actualizar Firebase.",
+        description: error.message || "No se pudo actualizar el servidor.",
         variant: "destructive",
       });
     } finally {
@@ -345,7 +346,7 @@ export default function SimuladorPage() {
                     className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-semibold py-3 rounded-xl shadow-lg shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
                   >
                     <Zap className="h-4 w-4" /> 
-                    {isSending ? "Enviando telemetría..." : "Enviar a Firebase"}
+                    {isSending ? "Enviando telemetría..." : "Enviar telemetría"}
                   </Button>
                 </div>
               </CardContent>

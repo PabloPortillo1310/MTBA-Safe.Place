@@ -13,8 +13,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { useAuth, useUser } from "@/firebase";
-import { initiateEmailSignIn } from "@/firebase/non-blocking-login";
+import { useUser } from "@/context/auth-context";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -25,10 +24,10 @@ const formSchema = z.object({
 });
 
 export function LoginForm() {
-  const auth = useAuth();
-  const { user, isUserLoading } = useUser();
+  const { user, isUserLoading, refresh } = useUser();
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -44,10 +43,25 @@ export function LoginForm() {
     }
   }, [user, isUserLoading, router]);
 
-  function onSubmit(values: z.infer<typeof formSchema>) {
-    if (auth) {
-      setIsSubmitting(true);
-      initiateEmailSignIn(auth, values.email, values.password);
+  async function onSubmit(values: z.infer<typeof formSchema>) {
+    setIsSubmitting(true);
+    setFormError(null);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(values),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFormError(body.error || "No se pudo iniciar sesión.");
+        return;
+      }
+      await refresh();
+      router.push("/panel");
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -80,6 +94,7 @@ export function LoginForm() {
             </FormItem>
           )}
         />
+        {formError ? <p className="text-sm text-destructive">{formError}</p> : null}
         <Button type="submit" className="w-full" disabled={isSubmitting || isUserLoading}>
           {isSubmitting || isUserLoading ? <Loader2 className="animate-spin" /> : "Iniciar Sesión"}
         </Button>

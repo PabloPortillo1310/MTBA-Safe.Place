@@ -13,8 +13,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { useAuth, useUser } from "@/firebase";
-import { initiateEmailSignUp } from "@/firebase/non-blocking-login";
+import { useUser } from "@/context/auth-context";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -33,10 +32,10 @@ const formSchema = z
   });
 
 export function SignupForm() {
-  const auth = useAuth();
-  const { user, isUserLoading } = useUser();
+  const { user, isUserLoading, refresh } = useUser();
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -53,10 +52,25 @@ export function SignupForm() {
     }
   }, [user, isUserLoading, router]);
 
-  function onSubmit(values: z.infer<typeof formSchema>) {
-    if (auth) {
-        setIsSubmitting(true);
-      initiateEmailSignUp(auth, values.email, values.password);
+  async function onSubmit(values: z.infer<typeof formSchema>) {
+    setIsSubmitting(true);
+    setFormError(null);
+    try {
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: values.email, password: values.password }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFormError(body.error || "No se pudo crear la cuenta.");
+        return;
+      }
+      await refresh();
+      router.push("/panel");
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -102,6 +116,7 @@ export function SignupForm() {
             </FormItem>
           )}
         />
+        {formError ? <p className="text-sm text-destructive">{formError}</p> : null}
         <Button type="submit" className="w-full" disabled={isSubmitting || isUserLoading}>
           {isSubmitting || isUserLoading ? <Loader2 className="animate-spin" /> : "Crear Cuenta"}
         </Button>

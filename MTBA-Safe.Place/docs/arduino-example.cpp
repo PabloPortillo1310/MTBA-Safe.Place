@@ -25,7 +25,7 @@
 // 1. CONFIGURACIÓN DE USUARIO Y WIFI
 // ===============================================================
 // ¡¡¡ PEGA TU UID AQUÍ !!!
-#define USER_UID "eOp4B72C0wdVqf6PZDOOQGGYRdP2"
+#define USER_UID "8a19b0be-263b-4f9c-b0f7-ddf4bbe6085d"
 
 // Credenciales manuales removidas. Ahora WiFiManager gestiona las conexiones y almacenamiento interno.
 

@@ -7,8 +7,7 @@ import {
   ChevronLeft, ChevronRight, Sun, Moon, Languages 
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/firebase';
-import { signOut } from 'firebase/auth';
+import { useAuth } from '@/context/auth-context';
 import { Button } from '@/components/ui/button';
 import { useUI } from '@/context/ui-context';
 import {
@@ -33,10 +32,8 @@ export default function Sidebar() {
   } = useUI();
 
   const handleSignOut = async () => {
-    if (auth) {
-      await signOut(auth);
-      router.push('/login');
-    }
+    await auth.logout();
+    router.push('/login');
   };
 
   const navItems = [

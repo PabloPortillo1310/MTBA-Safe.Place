@@ -1,45 +1,33 @@
 /**
  * ==================================================================================
- * Este es un archivo de ejemplo para conectar un microcontrolador (como un ESP32)
- * a Firebase Firestore para el proyecto NeuroSense.
+ * Firmware de ejemplo: ESP32 -> API SafePlace (sin Firebase).
  *
- * --- ¡IMPORTANTE! INSTRUCCIONES DE UID MANUAL ---
- * 1. Abre la aplicación web del dashboard.
- * 2. Copia el "Device UID" que aparece en la tarjeta "Device Sync".
- * 3. Pega ese UID en la línea de abajo, reemplazando "PASTE_YOUR_USER_UID_HERE".
+ * Bibliotecas: WiFiManager, DHT sensor library, ArduinoJson (opcional no requerido).
  *
- * --- ¡IMPORTANTE! VERSIÓN DE BIBLIoteca ---
- * Este código está diseñado para la versión 4.x.x de la biblioteca
- * "Firebase Arduino Client Library for ESP32 and ESP8266" by Mobizt.
+ * 1. Abre Vinculación en el dashboard y copia DEVICE_TOKEN.
+ * 2. Pega el token abajo y define API_BASE con la URL pública (HTTPS en producción).
+ * 3. El dispositivo envía JSON cada 3 s y lee umbrales cada 60 s.
  * ==================================================================================
  */
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
-#include <Firebase_ESP_Client.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include "DHT.h"
 #include "time.h"
-#include <HardwareSerial.h>
 
 // ===============================================================
 // 1. CONFIGURACIÓN DE USUARIO Y WIFI
 // ===============================================================
-// ¡¡¡ PEGA TU UID AQUÍ !!!
-#define USER_UID "eOp4B72C0wdVqf6PZDOOQGGYRdP2"
+#define DEVICE_TOKEN "PASTE_YOUR_DEVICE_TOKEN_HERE"
+#define API_BASE "https://TU-DOMINIO.com"
 
 // Credenciales manuales removidas. Ahora WiFiManager gestiona las conexiones y almacenamiento interno.
 
 // ===============================================================
-// 2. CONFIGURACIÓN DE FIREBASE
+// 2. CONFIGURACIÓN DE API
 // ===============================================================
-#define API_KEY "AIzaSyCMmir0FR57YVoVGQ9QCUG4oG7bUEF3w7I"
-#define FIREBASE_PROJECT_ID "studio-4253330981-dcdc9"
-#define DATABASE_URL "studio-4253330981-dcdc9-default-rtdb.firebaseio.com"
-
-// Objetos de Firebase
-FirebaseData fbdo;
-FirebaseAuth auth;
-FirebaseConfig config;
 
 // ===============================================
 // 3. PINES Y SENSORES
@@ -55,7 +43,7 @@ const int LED_VERDE_PIN = 32;
 const int LED_NARANJA_PIN = 33;
 const int LED_ROJO_PIN = 25;
 // ===============================================
-// 4. UMBRALES Y LÓGICA DE EVENTOS (se actualizan desde Firebase)
+// 4. UMBRALES Y LÓGICA DE EVENTOS (se actualizan desde el API)
 // ===============================================
 // Sonido
 float soundThresholdLow = 300;
@@ -110,9 +98,10 @@ unsigned long redLightLedBlockedUntil = 0;
 int currentLedStatus = 1;
 
 // Declaraciones anticipadas
-void fetchThresholdsFromFirebase();
-void tokenStatusCallback(TokenInfo info);
+void fetchThresholdsFromServer();
 void connectToWiFi();
+bool httpGet(const String& url, String& response);
+bool httpPost(const String& url, const String& payload, String& response);
 
 void setup() {
     Serial.begin(115200);
@@ -139,18 +128,9 @@ void setup() {
 
     connectToWiFi();
 
-    Serial.println("Configurando Firebase...");
+    Serial.println("Configurando reloj NTP...");
     configTime(0, 0, "pool.ntp.org", "time.nist.gov");
-    config.api_key = API_KEY;
-    config.database_url = DATABASE_URL;
-    config.token_status_callback = tokenStatusCallback;
-    
-    Firebase.reconnectWiFi(true);
-    
-    // Para no usar correos ni contraseñas en el código, iniciamos sesión de forma anónima.
-    // IMPORTANTE: Debes ir a Firebase Console -> Authentication -> Sign-in method 
-    // y HABILITAR el proveedor "Anónimo" (Anonymous).
-    Firebase.signUp(&config, &auth, "", "");
+    fetchThresholdsFromServer();
 }
 
 void connectToWiFi() {
@@ -178,20 +158,60 @@ void connectToWiFi() {
     Serial.println(WiFi.localIP());
 }
 
-// Función de callback para el estado del token
-void tokenStatusCallback(TokenInfo info) {
-    if (info.status == token_status_ready) {
-        Serial.println("Token de Firebase listo. ¡Conectado!");
-        Serial.print("UID del Dispositivo: ");
-        Serial.println(USER_UID);
-        // Una vez que el token está listo, podemos obtener la configuración inicial.
-        fetchThresholdsFromFirebase();
+bool httpConfigured() {
+    return strnlen(DEVICE_TOKEN, 80) > 8 && strcmp(DEVICE_TOKEN, "PASTE_YOUR_DEVICE_TOKEN_HERE") != 0;
+}
+
+bool httpGet(const String& url, String& response) {
+    HTTPClient http;
+    int code = -1;
+    if (url.startsWith("https://")) {
+        WiFiClientSecure client;
+        client.setInsecure();
+        http.begin(client, url);
+        http.addHeader("X-Device-Token", DEVICE_TOKEN);
+        code = http.GET();
+        response = http.getString();
+        http.end();
     } else {
-        Serial.println("------------------------------------");
-        Serial.println("Error de token de Firebase:");
-        Serial.println(info.error.message.c_str());
-        Serial.println("------------------------------------");
+        http.begin(url);
+        http.addHeader("X-Device-Token", DEVICE_TOKEN);
+        code = http.GET();
+        response = http.getString();
+        http.end();
     }
+    return code >= 200 && code < 300;
+}
+
+bool httpPost(const String& url, const String& payload, String& response) {
+    HTTPClient http;
+    int code = -1;
+    if (url.startsWith("https://")) {
+        WiFiClientSecure client;
+        client.setInsecure();
+        http.begin(client, url);
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("X-Device-Token", DEVICE_TOKEN);
+        code = http.POST(payload);
+        response = http.getString();
+        http.end();
+    } else {
+        http.begin(url);
+        http.addHeader("Content-Type", "application/json");
+        http.addHeader("X-Device-Token", DEVICE_TOKEN);
+        code = http.POST(payload);
+        response = http.getString();
+        http.end();
+    }
+    return code >= 200 && code < 300;
+}
+
+float jsonNumber(const String& payload, const char* fieldName, float fallback) {
+    String searchKey = "\"" + String(fieldName) + "\":";
+    int startIndex = payload.indexOf(searchKey);
+    if (startIndex == -1) return fallback;
+    startIndex += searchKey.length();
+    return payload.substring(startIndex).toFloat();
 }
 
 
@@ -237,73 +257,37 @@ int readLightLevel() {
 }
 
 
-String getJsonString(String& payload, const char* fieldName) {
-    String searchKey = "\"" + String(fieldName) + "\":";
-    int startIndex = payload.indexOf(searchKey);
-    if (startIndex == -1) return "{}";
-    startIndex = payload.indexOf("{", startIndex);
-    int braceCount = 1;
-    int endIndex = startIndex + 1;
-    while (endIndex < payload.length() && braceCount > 0) {
-        if (payload[endIndex] == '{') braceCount++;
-        if (payload[endIndex] == '}') braceCount--;
-        endIndex++;
-    }
-    if (endIndex > payload.length()) return "{}";
-    return payload.substring(startIndex, endIndex);
-}
-
-void fetchThresholdsFromFirebase() {
-    if (strnlen(USER_UID, 30) < 2 || strcmp(USER_UID, "PASTE_YOUR_USER_UID_HERE") == 0) {
-        Serial.println("No hay UID configurado para obtener umbrales.");
+void fetchThresholdsFromServer() {
+    if (!httpConfigured()) {
+        Serial.println("Configura DEVICE_TOKEN antes de pedir umbrales.");
         return;
     }
-    if (!Firebase.ready()) {
-        Serial.println("Firebase no está listo para obtener umbrales.");
+    String payload;
+    String url = String(API_BASE) + "/api/device/thresholds";
+    Serial.println("Obteniendo umbrales: " + url);
+    if (!httpGet(url, payload)) {
+        Serial.println("Error al obtener umbrales.");
+        Serial.println(payload);
         return;
     }
-    String docPath = "users/" + String(USER_UID) + "/thresholdConfigurations/main";
-    Serial.println("Obteniendo documento de configuración desde: " + docPath);
-    if (Firebase.Firestore.getDocument(&fbdo, FIREBASE_PROJECT_ID, "", docPath.c_str())) {
-        if (fbdo.httpCode() == 200) {
-            String payload = fbdo.payload();
-            FirebaseJson json;
-            json.setJsonData(getJsonString(payload, "fields"));
-            FirebaseJsonData result;
 
-            Serial.println("Umbrales actualizados desde Firebase:");
-            if (json.get(result, "soundThresholdLow/doubleValue") || json.get(result, "soundThresholdLow/integerValue")) soundThresholdLow = result.doubleValue;
-            if (json.get(result, "soundThresholdMedium/doubleValue") || json.get(result, "soundThresholdMedium/integerValue")) soundThresholdMedium = result.doubleValue;
-            Serial.printf("  - Sonido (Naranja): %.0f, Sonido (Rojo): %.0f\n", soundThresholdLow, soundThresholdMedium);
-            
-            if (json.get(result, "temperatureThresholdVerde/doubleValue") || json.get(result, "temperatureThresholdVerde/integerValue")) tempThresholdVerde = result.doubleValue;
-            if (json.get(result, "temperatureThresholdNaranja/doubleValue") || json.get(result, "temperatureThresholdNaranja/integerValue")) tempThresholdNaranja = result.doubleValue;
-            Serial.printf("  - Temp (Naranja): %.1f, Temp (Rojo): %.1f\n", tempThresholdVerde, tempThresholdNaranja);
-
-            if (json.get(result, "lightThresholdLow/doubleValue") || json.get(result, "lightThresholdLow/integerValue")) lightThresholdLow = result.doubleValue;
-            if (json.get(result, "lightThresholdMedium/doubleValue") || json.get(result, "lightThresholdMedium/integerValue")) lightThresholdMedium = result.doubleValue;
-            Serial.printf("  - Luz (Naranja): %.0f, Luz (Rojo): %.0f\n", lightThresholdLow, lightThresholdMedium);
-
-            if (json.get(result, "orangeSoundEventCount/integerValue")) orangeSoundEventCountThreshold = result.intValue;
-            if (json.get(result, "redSoundEventCount/integerValue")) redSoundEventCountThreshold = result.intValue;
-            if (json.get(result, "timeBetweenEvents/integerValue")) timeBetweenEventsMillis = result.intValue;
-            if (json.get(result, "orangeBlockDuration/integerValue")) orangeBlockDurationMillis = result.intValue;
-            if (json.get(result, "redBlockDuration/integerValue")) redBlockDurationMillis = result.intValue;
-            Serial.printf("  - Logica Eventos Sonido: Naranja Cnt: %d, Rojo Cnt: %d, Ventana: %ldms, Bloqueo N: %ldms, Bloqueo R: %ldms\n", orangeSoundEventCountThreshold, redSoundEventCountThreshold, timeBetweenEventsMillis, orangeBlockDurationMillis, redBlockDurationMillis);
-
-            if (json.get(result, "orangeLightEventCount/integerValue")) orangeLightEventCountThreshold = result.intValue;
-            if (json.get(result, "redLightEventCount/integerValue")) redLightEventCountThreshold = result.intValue;
-            if (json.get(result, "timeBetweenLightEvents/integerValue")) timeBetweenLightEventsMillis = result.intValue;
-            if (json.get(result, "orangeLightBlockDuration/integerValue")) orangeLightBlockDurationMillis = result.intValue;
-            if (json.get(result, "redLightBlockDuration/integerValue")) redLightBlockDurationMillis = result.intValue;
-            Serial.printf("  - Logica Eventos Luz: Naranja Cnt: %d, Rojo Cnt: %d, Ventana: %ldms, Bloqueo N: %ldms, Bloqueo R: %ldms\n", orangeLightEventCountThreshold, redLightEventCountThreshold, timeBetweenLightEventsMillis, orangeLightBlockDurationMillis, redLightBlockDurationMillis);
-
-        } else {
-            Serial.printf("Error al obtener documento de configuración: %s\n", fbdo.errorReason().c_str());
-        }
-    } else {
-        Serial.printf("Fallo en la llamada a getDocument para la configuración: %s\n", fbdo.errorReason().c_str());
-    }
+    soundThresholdLow = jsonNumber(payload, "soundThresholdLow", soundThresholdLow);
+    soundThresholdMedium = jsonNumber(payload, "soundThresholdMedium", soundThresholdMedium);
+    tempThresholdVerde = jsonNumber(payload, "temperatureThresholdVerde", tempThresholdVerde);
+    tempThresholdNaranja = jsonNumber(payload, "temperatureThresholdNaranja", tempThresholdNaranja);
+    lightThresholdLow = jsonNumber(payload, "lightThresholdLow", lightThresholdLow);
+    lightThresholdMedium = jsonNumber(payload, "lightThresholdMedium", lightThresholdMedium);
+    orangeSoundEventCountThreshold = (int) jsonNumber(payload, "orangeSoundEventCount", orangeSoundEventCountThreshold);
+    redSoundEventCountThreshold = (int) jsonNumber(payload, "redSoundEventCount", redSoundEventCountThreshold);
+    timeBetweenEventsMillis = (long) jsonNumber(payload, "timeBetweenEvents", timeBetweenEventsMillis);
+    orangeBlockDurationMillis = (long) jsonNumber(payload, "orangeBlockDuration", orangeBlockDurationMillis);
+    redBlockDurationMillis = (long) jsonNumber(payload, "redBlockDuration", redBlockDurationMillis);
+    orangeLightEventCountThreshold = (int) jsonNumber(payload, "orangeLightEventCount", orangeLightEventCountThreshold);
+    redLightEventCountThreshold = (int) jsonNumber(payload, "redLightEventCount", redLightEventCountThreshold);
+    timeBetweenLightEventsMillis = (long) jsonNumber(payload, "timeBetweenLightEvents", timeBetweenLightEventsMillis);
+    orangeLightBlockDurationMillis = (long) jsonNumber(payload, "orangeLightBlockDuration", orangeLightBlockDurationMillis);
+    redLightBlockDurationMillis = (long) jsonNumber(payload, "redLightBlockDuration", redLightBlockDurationMillis);
+    Serial.println("Umbrales actualizados desde el servidor.");
 }
 
 String getTimestamp() {
@@ -331,11 +315,9 @@ int countRecentEvents(long timestamps[], long windowMillis, int maxEvents) {
 void loop() {
     unsigned long currentMillis = millis();
 
-    if (Firebase.ready()) {
-        if (currentMillis - fetchConfigPrevMillis >= fetchConfigInterval) {
-            fetchConfigPrevMillis = currentMillis;
-            fetchThresholdsFromFirebase();
-        }
+    if (httpConfigured() && currentMillis - fetchConfigPrevMillis >= fetchConfigInterval) {
+        fetchConfigPrevMillis = currentMillis;
+        fetchThresholdsFromServer();
     }
 
     // --- CICLO PRINCIPAL DE LECTURA Y PROCESAMIENTO ---
@@ -409,25 +391,25 @@ void loop() {
         unsigned long maxBlockEndTime = max({orangeLedBlockedUntil, redLedBlockedUntil, orangeLightLedBlockedUntil, redLightLedBlockedUntil});
         long blockTimeRemaining = (maxBlockEndTime > currentMillis) ? (maxBlockEndTime - currentMillis) : 0;
 
-        // --- 6. ENVÍO DE DATOS A FIREBASE ---
-        if (Firebase.ready() && (strnlen(USER_UID, 30) > 2 && strcmp(USER_UID, "PASTE_YOUR_USER_UID_HERE") != 0)) {
-            String documentPath = "users/" + String(USER_UID) + "/sensorData/latest";
-            String content = "{\"fields\":{"
-                         "\"temperature\":{\"doubleValue\":" + String(temperature, 1) + "},"
-                         "\"humidity\":{\"doubleValue\":" + String(humidity, 1) + "},"
-                         "\"soundLevel\":{\"integerValue\":" + String(soundLevel) + "},"
-                         "\"lightLevel\":{\"integerValue\":" + String(lightLevel) + "},"
-                         "\"ledStatus\":{\"integerValue\":" + String(currentLedStatus) + "},"
-                         "\"orangeSoundEvents\":{\"integerValue\":" + String(currentOrangeSoundEvents) + "},"
-                         "\"redSoundEvents\":{\"integerValue\":" + String(currentRedSoundEvents) + "},"
-                         "\"orangeLightEvents\":{\"integerValue\":" + String(currentOrangeLightEvents) + "},"
-                         "\"redLightEvents\":{\"integerValue\":" + String(currentRedLightEvents) + "},"
-                         "\"blockTimeRemaining\":{\"integerValue\":" + String(blockTimeRemaining) + "},"
-                         "\"timestamp\":{\"timestampValue\":\"" + getTimestamp() + "\"}"
-                         "}}";
-
-            if (!Firebase.Firestore.patchDocument(&fbdo, FIREBASE_PROJECT_ID, "", documentPath.c_str(), content.c_str(), "" )) {
-                Serial.printf("Fallo en la llamada a patchDocument: %s\n", fbdo.errorReason().c_str());
+        // --- 6. ENVÍO DE DATOS AL API ---
+        if (httpConfigured()) {
+            String content = "{"
+                         "\"temperature\":" + String(temperature, 1) + ","
+                         "\"humidity\":" + String(humidity, 1) + ","
+                         "\"soundLevel\":" + String(soundLevel) + ","
+                         "\"lightLevel\":" + String(lightLevel) + ","
+                         "\"ledStatus\":" + String(currentLedStatus) + ","
+                         "\"orangeSoundEvents\":" + String(currentOrangeSoundEvents) + ","
+                         "\"redSoundEvents\":" + String(currentRedSoundEvents) + ","
+                         "\"orangeLightEvents\":" + String(currentOrangeLightEvents) + ","
+                         "\"redLightEvents\":" + String(currentRedLightEvents) + ","
+                         "\"blockTimeRemaining\":" + String(blockTimeRemaining) + ","
+                         "\"timestamp\":\"" + getTimestamp() + "\""
+                         "}";
+            String response;
+            if (!httpPost(String(API_BASE) + "/api/device/sensor", content, response)) {
+                Serial.println("Fallo al enviar telemetría:");
+                Serial.println(response);
             }
         }
         
